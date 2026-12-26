@@ -22,3 +22,7 @@ My published Python packages on PyPI.
 |---|---|---|---|---|
 | [signate-deploy](https://pypi.org/project/signate-deploy/) | Automate SIGNATE competition setup and submission via GitHub Actions | [PyPI](https://pypi.org/project/signate-deploy/) | [GitHub](https://github.com/yasumorishima/signate-deploy) | [![PyPI version](https://img.shields.io/pypi/v/signate-deploy)](https://pypi.org/project/signate-deploy/) |
 | [signate-wandb-sync](https://pypi.org/project/signate-wandb-sync/) | Record SIGNATE competition scores to W&B | [PyPI](https://pypi.org/project/signate-wandb-sync/) | [GitHub](https://github.com/yasumorishima/signate-wandb-sync) | [![PyPI version](https://img.shields.io/pypi/v/signate-wandb-sync)](https://pypi.org/project/signate-wandb-sync/) |
+
+## Weekly check
+
+Every Monday, [CLI check](.github/workflows/cli-check.yml) installs kaggle-notebook-deploy, kaggle-wandb-sync and signate-deploy from PyPI and runs them with the newest `kaggle` and `signate` commands. Only the network is replaced. It notices a renamed option in either command, and a changed output format in `kaggle`. It never logs in or submits. A failure opens an issue here, and the next pass closes it.

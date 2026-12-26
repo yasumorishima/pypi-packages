@@ -1,0 +1,89 @@
+name: CLI check
+
+# The published packages against today's kaggle and signate commands (cli_check/check.py).
+# The packages' own tests replace those commands, so they cannot notice an option being renamed.
+# No secrets, no login, no submission. On main, a failure opens one issue; the next pass closes it.
+
+on:
+  schedule:
+    - cron: "41 3 * * 1"  # Mondays 12:41 JST
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      memo:
+        description: 'この実行の意図'
+        required: false
+        type: string
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      # set only when check.py ran to the end; "passed" or "failed"
+      result: ${{ steps.check.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the newest versions from PyPI
+        run: pip install -q kaggle signate pyyaml packaging kaggle-notebook-deploy kaggle-wandb-sync signate-deploy
+
+      - name: Check
+        id: check
+        env:
+          REPORT: report.md
+        run: |
+          if python cli_check/check.py; then echo "result=passed" >> "$GITHUB_OUTPUT"
+          else echo "result=failed" >> "$GITHUB_OUTPUT"; exit 1; fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report
+          path: report.md
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report:
+    needs: check
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write  # keep the weekly schedule on, and read the report
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT: ${{ needs.check.outputs.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Keep the schedule on
+        # GitHub turns schedules off after 60 days without a push to the repository
+        run: gh api -X PUT "repos/$GH_REPO/actions/workflows/cli-check.yml/enable"
+
+      - name: Open, update or close the issue
+        if: always()
+        run: |
+          title="[auto] CLI check failed"
+          num=$(gh issue list --state open --limit 200 --json number,title,author --jq "[.[] | select(.author.login == \"app/github-actions\" and .title == \"$title\") | .number][0] // empty")
+          if [ "$RESULT" = passed ]; then
+            if [ -n "$num" ]; then gh issue close "$num" --comment "Passed again: $RUN_URL"; fi
+            exit 0
+          fi
+          {
+            echo "A published package may no longer work with the current \`kaggle\` or \`signate\` command: $RUN_URL"
+            echo
+            gh run download "$GITHUB_RUN_ID" --name report --dir r 2>/dev/null && head -c 50000 r/report.md || echo "The check stopped before it could report (for example, an install failed). See the run."
+          } > body.md
+          if [ -n "$num" ]; then gh issue comment "$num" --body-file body.md; else gh issue create --title "$title" --body-file body.md; fi
