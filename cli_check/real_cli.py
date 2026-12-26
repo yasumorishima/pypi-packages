@@ -8,7 +8,7 @@ output format shows up. Nothing is sent and no account is needed.
 - kaggle: kagglesdk's one HTTP entry point returns made-up answers (see `answer`).
 - signate: arguments are parsed, then the command stops before doing anything.
 
-Each accepted call is appended to $CLI_CHECK_DIR/calls.txt.
+Accepted calls go to $CLI_CHECK_DIR/calls.txt, and what kaggle would have sent to requests.txt.
 """
 
 import datetime
@@ -25,9 +25,13 @@ def no_network(*args, **kwargs):
     raise RuntimeError("cli_check: this command tried to use the network")
 
 
+def note(file, item):
+    with open(STATE / file, "a", encoding="utf-8") as f:
+        f.write(json.dumps(item) + "\n")
+
+
 def accepted(tool, argv):
-    with open(STATE / "calls.txt", "a", encoding="utf-8") as f:
-        f.write(json.dumps([tool, *argv]) + "\n")
+    note("calls.txt", [tool, *argv])
 
 
 def submission(n, score):
@@ -42,6 +46,7 @@ def submission(n, score):
 
 
 def answer(name, request, response_type):
+    note("requests.txt", [name])
     r = response_type()
     if name == "SaveKernel":
         r.ref, r.url, r.version_number = "/code/me/demo-nb", "https://www.kaggle.com/code/me/demo-nb", 1

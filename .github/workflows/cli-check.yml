@@ -36,7 +36,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install the newest versions from PyPI
-        run: pip install -q kaggle signate pyyaml kaggle-notebook-deploy kaggle-wandb-sync signate-deploy
+        run: pip install -q kaggle signate pyyaml packaging kaggle-notebook-deploy kaggle-wandb-sync signate-deploy
 
       - name: Check
         id: check
@@ -56,7 +56,7 @@ jobs:
 
   report:
     needs: check
-    if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -76,7 +76,7 @@ jobs:
         if: always()
         run: |
           title="[auto] CLI check failed"
-          num=$(gh issue list --state open --limit 200 --json number,title --jq "[.[] | select(.title == \"$title\") | .number][0] // empty")
+          num=$(gh issue list --state open --limit 200 --json number,title,author --jq "[.[] | select(.author.login == \"app/github-actions\" and .title == \"$title\") | .number][0] // empty")
           if [ "$RESULT" = passed ]; then
             if [ -n "$num" ]; then gh issue close "$num" --comment "Passed again: $RUN_URL"; fi
             exit 0

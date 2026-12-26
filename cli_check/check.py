@@ -1,9 +1,10 @@
 """Do the published packages still work with today's kaggle and signate commands?
 
 Runs the packages installed from PyPI. Where they call `kaggle` or `signate`, they get the real
-command with its network replaced (real_cli.py). Never submits, never logs in.
+command with its network replaced (real_cli.py): kaggle reads the arguments and prints its output,
+signate only reads the arguments. Never submits, never logs in.
 
-    pip install -U kaggle signate pyyaml kaggle-notebook-deploy kaggle-wandb-sync signate-deploy
+    pip install -U kaggle signate pyyaml packaging kaggle-notebook-deploy kaggle-wandb-sync signate-deploy
     python cli_check/check.py
 
 signate-wandb-sync is not here: it does not call either command.
@@ -15,11 +16,16 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 from pathlib import Path
 
+from packaging.version import Version
+
 HERE = Path(__file__).resolve().parent
+NAMES = ["kaggle", "signate", "kaggle-notebook-deploy", "kaggle-wandb-sync", "signate-deploy"]
 CHECKS = []
 
 
@@ -53,13 +59,19 @@ class Box:
         assert p.returncode == code, f"`{' '.join(map(str, cmd))[:200]}` ended with {p.returncode}:\n{out[-1500:]}"
         return out
 
-    def calls(self):
-        f = self.state / "calls.txt"
-        return [json.loads(line) for line in f.read_text().splitlines()] if f.exists() else []
+    def noted(self, file, start, times):
+        f = self.state / file
+        every = [json.loads(line) for line in f.read_text().splitlines()] if f.exists() else []
+        got = [c for c in every if c[:len(start)] == list(start)]
+        assert len(got) == times, f"expected {times} x `{' '.join(start)}` in {file}, got: {every}"
 
     def reached(self, *start, times=1):
-        got = [c for c in self.calls() if c[:len(start)] == list(start)]
-        assert len(got) == times, f"expected {times} accepted `{' '.join(start)}` call(s), got: {self.calls()}"
+        self.noted("calls.txt", start, times)
+
+    def pushed(self):
+        """The push was accepted, and it really sent the notebook (exit code 0 alone does not say so)."""
+        self.noted("calls.txt", ["kaggle", "kernels", "push"], 1)
+        self.noted("requests.txt", ["SaveKernel"], 1)
 
     def notebook(self, slug):
         d = self.dir / slug
@@ -89,12 +101,32 @@ class Box:
         assert ran, f"no step in {name} calls kaggle or signate"
 
 
+@check("all")
+def newest(box):
+    """the newest versions are the ones installed"""
+    # pip quietly picks an older version when dependencies conflict; the checks below would then prove little
+    old = []
+    for name in NAMES:
+        for wait in (5, 15, None):
+            try:
+                with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/json", timeout=20) as r:
+                    latest = json.load(r)["info"]["version"]
+                break
+            except OSError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+        if Version(version(name)) < Version(latest):
+            old.append(f"{name} {version(name)} is installed, but {latest} is on PyPI")
+    assert not old, "\n".join(old)
+
+
 @check("kaggle-notebook-deploy")
 def deploy_push(box):
     """push --wait: pushes and sees the notebook finish"""
     out = box.run(["kaggle-notebook-deploy", "push", box.notebook("demo-nb"), "--wait"])
     assert "Kernel completed successfully" in out, out
-    box.reached("kaggle", "kernels", "push")
+    box.pushed()
 
 
 @check("kaggle-notebook-deploy")
@@ -111,14 +143,14 @@ def deploy_workflow(box):
     files = [f.name for f in (box.dir / ".github/workflows").iterdir()]
     assert len(files) == 1, files
     box.workflow_steps(files[0], {"notebook_dir": box.notebook("demo-nb")})
-    box.reached("kaggle", "kernels", "push")
+    box.pushed()
 
 
 @check("kaggle-wandb-sync")
 def sync_push(box):
     """push"""
     box.run(["kaggle-wandb-sync", "push", box.notebook("demo-nb")])
-    box.reached("kaggle", "kernels", "push")
+    box.pushed()
 
 
 @check("kaggle-wandb-sync")
@@ -198,8 +230,7 @@ def run(item):
 
 
 def main():
-    names = ["kaggle", "signate", "kaggle-notebook-deploy", "kaggle-wandb-sync", "signate-deploy"]
-    lines = ["Versions: " + ", ".join(f"{n} {version(n)}" for n in names), ""]
+    lines = ["Versions: " + ", ".join(f"{n} {version(n)}" for n in NAMES), ""]
     with ThreadPoolExecutor(4) as pool:
         results = list(pool.map(run, CHECKS))
     failed = sum(not ok for ok, _ in results)

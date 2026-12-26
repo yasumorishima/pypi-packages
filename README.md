@@ -25,4 +25,4 @@ My published Python packages on PyPI.
 
 ## Weekly check
 
-Every Monday, [CLI check](.github/workflows/cli-check.yml) installs these packages from PyPI and runs them against the newest `kaggle` and `signate` commands. Only the network is replaced, so a renamed option or a changed output format is noticed. It never logs in or submits. A failure opens an issue here, and the next pass closes it.
+Every Monday, [CLI check](.github/workflows/cli-check.yml) installs kaggle-notebook-deploy, kaggle-wandb-sync and signate-deploy from PyPI and runs them with the newest `kaggle` and `signate` commands. Only the network is replaced. It notices a renamed option in either command, and a changed output format in `kaggle`. It never logs in or submits. A failure opens an issue here, and the next pass closes it.
